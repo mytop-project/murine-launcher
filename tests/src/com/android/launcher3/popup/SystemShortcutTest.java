@@ -174,6 +174,25 @@ public class SystemShortcutTest {
     }
 
     @Test
+    public void testAndroidAppInfoRequiresInstalledExactPackageAndProfile() throws Exception {
+        AppInfo app = new AppInfo();
+        app.componentName = new ComponentName("example.installed", "example.installed.Main");
+        app.itemType = ITEM_TYPE_APPLICATION;
+        app.user = MAIN_HANDLE;
+        LauncherApps apps = mSandboxContext.getSystemService(LauncherApps.class);
+        ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "example.installed";
+        info.flags = ApplicationInfo.FLAG_INSTALLED;
+        doReturn(info).when(apps).getApplicationInfo("example.installed", 0, MAIN_HANDLE);
+        assertNotNull(SystemShortcut.ANDROID_APP_INFO.getShortcut(mTestContext, app, mView));
+        info.flags = 0;
+        assertNull(SystemShortcut.ANDROID_APP_INFO.getShortcut(mTestContext, app, mView));
+        info.flags = ApplicationInfo.FLAG_INSTALLED;
+        info.packageName = "example.other";
+        assertNull(SystemShortcut.ANDROID_APP_INFO.getShortcut(mTestContext, app, mView));
+    }
+
+    @Test
     public void testAppInfoShortcut() {
         mAppInfo = new AppInfo();
         mAppInfo.componentName = new ComponentName(mTestContext, getClass());

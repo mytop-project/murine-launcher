@@ -8,18 +8,24 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
 import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCHER_SYSTEM_SHORTCUT_WIDGETS_TAP;
 import static com.android.launcher3.widget.picker.model.data.WidgetPickerDataUtils.findAllWidgetsForPackageUser;
 
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Rect;
 import android.os.Process;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.util.Log;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -152,14 +158,116 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
 
     public static final Factory<ActivityContext> APP_INFO = AppInfo::new;
 
+    // The launcher details sheet is useful for icons and labels, but it is not Android Settings.
+    public static final Factory<ActivityContext> LAUNCHER_DETAILS = (target, item, view) ->
+            new AppInfo<>(target, item, view, R.string.launcher_app_details);
+
+    // Keep the package and Android profile together; never use a displayed title or install session.
+    @Nullable
+    static ApplicationInfo installedApp(Context context, ItemInfo item) {
+        if (item == null || item.user == null
+                || item.itemType != LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
+                || item.getTargetComponent() == null) return null;
+        LauncherApps apps = context.getSystemService(LauncherApps.class);
+        if (apps == null) return null;
+        String pkg = item.getTargetComponent().getPackageName();
+        try {
+            ApplicationInfo info = apps.getApplicationInfo(pkg, 0, item.user);
+            return info != null && pkg.equals(info.packageName)
+                    && (info.flags & ApplicationInfo.FLAG_INSTALLED) != 0 ? info : null;
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            return null;
+        }
+    }
+
+    public static final Factory<ActivityContext> ANDROID_APP_INFO = (target, item, view) ->
+            installedApp(target.asContext(), item) == null ? null
+                    : new AndroidAppInfo<>(target, item, view);
+
+    private static class AndroidAppInfo<T extends ActivityContext> extends SystemShortcut<T> {
+        AndroidAppInfo(T target, ItemInfo item, View view) {
+            super(R.drawable.ic_info_no_shadow, R.string.app_info_drop_target_label,
+                    target, item, view);
+        }
+
+        @Override
+        public void onClick(View view) {
+            Context context = view.getContext();
+            if (installedApp(context, mItemInfo) == null) {
+                Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            LauncherApps apps = context.getSystemService(LauncherApps.class);
+            try {
+                ActivityOptionsWrapper options = mTarget.getActivityLaunchOptions(view, mItemInfo);
+                apps.startAppDetailsActivity(mItemInfo.getTargetComponent(), mItemInfo.user,
+                        Utilities.getViewBounds(view), options.toBundle());
+                dismissTaskMenuView();
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    @Nullable
+    static ComponentName standardUninstallTarget(Context context, ItemInfo item) {
+        ApplicationInfo info = installedApp(context, item);
+        if (info == null || context.getPackageName().equals(info.packageName)
+                || (info.flags & (ApplicationInfo.FLAG_SYSTEM
+                | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) return null;
+        if (context.checkSelfPermission(android.Manifest.permission.REQUEST_DELETE_PACKAGES)
+                != PackageManager.PERMISSION_GRANTED) return null;
+        UserManager users = context.getSystemService(UserManager.class);
+        if (users == null) return null;
+        try {
+            if (users.getUserRestrictions(item.user).getBoolean(UserManager.DISALLOW_UNINSTALL_APPS)
+                    || users.getUserRestrictions(item.user).getBoolean(UserManager.DISALLOW_APPS_CONTROL)) return null;
+        } catch (SecurityException e) {
+            return null;
+        }
+        ComponentName component = SecondaryDropTarget.getUninstallTarget(context, item);
+        return component != null && info.packageName.equals(component.getPackageName())
+                ? component : null;
+    }
+
+    public static final Factory<ActivityContext> STANDARD_UNINSTALL = (target, item, view) -> {
+        if (item == null || item.user == null || view == null) return null;
+        // Retain the existing dedicated Private Space shortcut and its event.
+        if (Flags.enablePrivateSpace() && UserCache.INSTANCE.get(target.asContext())
+                .getUserInfo(item.user).isPrivate()) return null;
+        ComponentName component = standardUninstallTarget(target.asContext(), item);
+        if (component == null) return null;
+        return new SystemShortcut<ActivityContext>(R.drawable.ic_uninstall_no_shadow,
+                R.string.uninstall_private_system_shortcut_label, target, item, view) {
+            @Override
+            public void onClick(View clicked) {
+                Context context = clicked.getContext();
+                if (!component.equals(standardUninstallTarget(context, mItemInfo))) {
+                    Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                try {
+                    // Existing launcher OS uninstall route, including the original user profile.
+                    SecondaryDropTarget.performUninstall(context, component, mItemInfo);
+                    dismissTaskMenuView();
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show();
+                }
+            }
+        };
+    };
+
     public static class AppInfo<T extends ActivityContext> extends SystemShortcut<T> {
 
         @Nullable
         private SplitAccessibilityInfo mSplitA11yInfo;
 
         public AppInfo(T target, ItemInfo itemInfo, @NonNull View originalView) {
-            super(R.drawable.ic_info_no_shadow, R.string.app_info_drop_target_label, target,
-                    itemInfo, originalView);
+            this(target, itemInfo, originalView, R.string.app_info_drop_target_label);
+        }
+
+        private AppInfo(T target, ItemInfo itemInfo, @NonNull View originalView, int label) {
+            super(R.drawable.ic_info_no_shadow, label, target, itemInfo, originalView);
         }
 
         /**

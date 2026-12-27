@@ -99,7 +99,9 @@ import static com.android.launcher3.logging.StatsLogManager.StatsLatencyLogger.L
 import static com.android.launcher3.logging.StatsLogManager.StatsLatencyLogger.LatencyType.WARM;
 import static com.android.launcher3.model.ItemInstallQueue.FLAG_ACTIVITY_PAUSED;
 import static com.android.launcher3.model.ItemInstallQueue.FLAG_DRAG_AND_DROP;
-import static com.android.launcher3.popup.SystemShortcut.APP_INFO;
+import static com.android.launcher3.popup.SystemShortcut.ANDROID_APP_INFO;
+import static com.android.launcher3.popup.SystemShortcut.LAUNCHER_DETAILS;
+import static com.android.launcher3.popup.SystemShortcut.STANDARD_UNINSTALL;
 import static com.android.launcher3.popup.SystemShortcut.CUSTOMIZE;
 import static com.android.launcher3.popup.SystemShortcut.PLUGIN_ACTIONS;
 import static com.android.launcher3.popup.SystemShortcut.DRAWER_TABS;
@@ -3194,7 +3196,8 @@ public class Launcher extends StatefulActivity<LauncherState>
     }
 
     public Stream<SystemShortcut.Factory> getSupportedShortcuts() {
-        return Stream.of(APP_INFO, WIDGETS, INSTALL, UNINSTALL_APP, DRAWER_TABS, CUSTOMIZE, PLUGIN_ACTIONS);
+        return Stream.of(ANDROID_APP_INFO, LAUNCHER_DETAILS, WIDGETS, INSTALL,
+                STANDARD_UNINSTALL, UNINSTALL_APP, DRAWER_TABS, CUSTOMIZE, PLUGIN_ACTIONS);
     }
 
     /**
