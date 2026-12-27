@@ -75,10 +75,7 @@ public class SettingsActivity extends FragmentActivity
         // The embedded host owns its primary settings destination. Explicit preference fragments,
         // deep links and recreation keep their native behaviour; standalone Murine returns false.
         Intent request = getIntent();
-        if (savedInstanceState == null && !request.hasExtra(EXTRA_FRAGMENT)
-                && !request.hasExtra(EXTRA_FRAGMENT_ARGS)
-                && !request.hasExtra(EXTRA_FRAGMENT_ROOT_KEY)
-                && !request.hasExtra(EXTRA_FRAGMENT_HIGHLIGHT_KEY)
+        if (shouldDelegateRoot(request, savedInstanceState, getString(R.string.settings_fragment_name))
                 && app.murinelauncher.hooks.MurineHooks.getSettings().openRoot(this)) {
             finish();
             return;
@@ -131,6 +128,16 @@ public class SettingsActivity extends FragmentActivity
             // Display the fragment as the main content.
             fm.beginTransaction().replace(R.id.content_frame, f).commit();
         }
+    }
+
+    /** Root requests may use the implicit or explicit default fragment; genuine deep links never redirect. */
+    static boolean shouldDelegateRoot(Intent request, Bundle savedInstanceState, String rootFragment) {
+        String fragment = request.getStringExtra(EXTRA_FRAGMENT);
+        return savedInstanceState == null
+                && (TextUtils.isEmpty(fragment) || rootFragment.equals(fragment))
+                && !request.hasExtra(EXTRA_FRAGMENT_ARGS)
+                && !request.hasExtra(EXTRA_FRAGMENT_ROOT_KEY)
+                && !request.hasExtra(EXTRA_FRAGMENT_HIGHLIGHT_KEY);
     }
 
     private boolean startPreference(String fragment, Bundle args, String key) {
