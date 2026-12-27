@@ -22,6 +22,9 @@ interface SettingsHooks {
         val fragment: String? = null,
     )
 
+    /** The ordinary launcher settings entry. A host may open its one settings tree instead. */
+    fun openRoot(context: Context): Boolean = false
+
     /** The host's rows on the settings list, in order. */
     fun rows(context: Context): List<Row>
 

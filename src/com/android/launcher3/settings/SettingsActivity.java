@@ -72,6 +72,17 @@ public class SettingsActivity extends FragmentActivity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // The embedded host owns its primary settings destination. Explicit preference fragments,
+        // deep links and recreation keep their native behaviour; standalone Murine returns false.
+        Intent request = getIntent();
+        if (savedInstanceState == null && !request.hasExtra(EXTRA_FRAGMENT)
+                && !request.hasExtra(EXTRA_FRAGMENT_ARGS)
+                && !request.hasExtra(EXTRA_FRAGMENT_ROOT_KEY)
+                && !request.hasExtra(EXTRA_FRAGMENT_HIGHLIGHT_KEY)
+                && app.murinelauncher.hooks.MurineHooks.getSettings().openRoot(this)) {
+            finish();
+            return;
+        }
         setContentView(R.layout.settings_activity);
 
         setActionBar(findViewById(R.id.action_bar));
