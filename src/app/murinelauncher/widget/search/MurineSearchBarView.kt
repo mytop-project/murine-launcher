@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.speech.RecognizerIntent
 import android.util.AttributeSet
@@ -18,6 +19,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import app.murinelauncher.hooks.MurineHooks
+import app.murinelauncher.hooks.ThemeHooks
 import com.android.app.animation.Interpolators
 import com.android.launcher3.Launcher
 import com.android.launcher3.LauncherConstants
@@ -47,6 +49,12 @@ class MurineSearchBarView @JvmOverloads constructor(
     private val barBg: View
     private val circleBg: View
 
+    // Retain the XML tint state, not a second palette. Standalone Murine keeps this even
+    // if a previously attached embedding changes or supplies no palette.
+    private val nativeBackgroundTints: List<ColorStateList?>
+    private val nativeIconTints: List<ColorStateList?>
+    private val nativeHintColors: ColorStateList
+
     init {
         SearchProvider.load(context)
         clipChildren = false
@@ -64,6 +72,9 @@ class MurineSearchBarView @JvmOverloads constructor(
         lensButton = findViewById(R.id.murine_search_lens_btn)
         assistantSearchButton = findViewById(R.id.murine_assistant_search_btn)
         searchPlate = findViewById(R.id.murine_search_plate)
+        nativeBackgroundTints = listOf(containerBg, barBg, circleBg).map { it.backgroundTintList }
+        nativeIconTints = listOf(searchLogo, micButton, lensButton, assistantSearchButton).map { it.imageTintList }
+        nativeHintColors = searchHint.textColors
 
         refreshProvider()
         setupClickListeners()
@@ -201,8 +212,38 @@ class MurineSearchBarView @JvmOverloads constructor(
         }
     }
 
+    private val colorBinding = SearchBarColorBinding<ThemeHooks.SearchBarColors>(
+        onColor = { colors -> if (isAttachedToWindow) applyHostColors(colors) },
+        onFallback = { restoreNativeColors() },
+    )
+
+    private fun applyHostColors(colors: ThemeHooks.SearchBarColors) {
+        // Backgrounds are the XML shapes (corners kept); tint only recolours them. Alpha stays the bar's own.
+        for (bg in arrayOf(containerBg to colors.outer, barBg to colors.inner, circleBg to colors.inner)) {
+            val (view, color) = bg
+            if (view.background == null) continue
+            view.backgroundTintList = ColorStateList.valueOf(color)
+        }
+        searchHint.setTextColor(ColorStateList.valueOf(colors.text))
+        listOf(searchLogo, micButton, lensButton, assistantSearchButton).forEachIndexed { index, icon ->
+            // Only controls that are tinted by the layout; the provider icon selection stays untouched.
+            if (nativeIconTints[index] != null) icon.imageTintList = ColorStateList.valueOf(colors.icon)
+        }
+    }
+
+    private fun restoreNativeColors() {
+        listOf(containerBg, barBg, circleBg).forEachIndexed { index, view ->
+            view.backgroundTintList = nativeBackgroundTints[index]
+        }
+        searchHint.setTextColor(nativeHintColors)
+        listOf(searchLogo, micButton, lensButton, assistantSearchButton).forEachIndexed { index, icon ->
+            icon.imageTintList = nativeIconTints[index]
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        colorBinding.attach { observer -> MurineHooks.theme.observeSearchBarColors(context, observer) }
         LauncherPrefs.get(context).addListener(
             prefListener,
             LauncherPrefs.QSB_SEARCH_PROVIDER,
@@ -211,6 +252,7 @@ class MurineSearchBarView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        colorBinding.detach()
         super.onDetachedFromWindow()
         LauncherPrefs.get(context).removeListener(
             prefListener,
